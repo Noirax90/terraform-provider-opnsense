@@ -1,0 +1,27 @@
+# Builds of the Noirax90 fork, for an OpenTofu filesystem mirror rather than a
+# registry: the same archive names as upstream's .goreleaser.yml, only the two
+# platforms the fork runs on, and unsigned (a mirror checks the hashes in the
+# lock file, not a signature).
+version: 2
+builds:
+  - env:
+      - CGO_ENABLED=0
+    mod_timestamp: '{{ .CommitTimestamp }}'
+    flags:
+      - -trimpath
+    ldflags:
+      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+    targets:
+      - darwin_arm64
+      - linux_amd64
+    binary: '{{ .ProjectName }}_v{{ .Version }}'
+archives:
+  - formats: [zip]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+checksum:
+  name_template: '{{ .ProjectName }}_{{ .Version }}_SHA256SUMS'
+  algorithm: sha256
+release:
+  prerelease: true
+changelog:
+  disable: true
