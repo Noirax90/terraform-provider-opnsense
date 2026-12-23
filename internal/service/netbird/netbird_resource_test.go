@@ -256,3 +256,36 @@ func TestAccNetbirdAuthenticationResource_BadSetupKey(t *testing.T) {
 		}},
 	})
 }
+
+// The status data source only reads: run on its own (-run Status) it can be
+// pointed at a real firewall. In CI NetBird is stopped; either way the
+// attributes have to agree with each other.
+func TestAccNetbirdStatusDataSource(t *testing.T) {
+	netbirdPreCheck(t)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `data "opnsense_netbird_status" "test" {}`,
+			Check: func(s *terraform.State) error {
+				rs, ok := s.RootModule().Resources["data.opnsense_netbird_status.test"]
+				if !ok {
+					return fmt.Errorf("data source not in state")
+				}
+				a := rs.Primary.Attributes
+				running := a["daemon_status"] == "Connected"
+				if a["running"] != fmt.Sprintf("%t", running) {
+					return fmt.Errorf("running = %s with daemon_status %q", a["running"], a["daemon_status"])
+				}
+				if running && (a["management_url"] == "" || a["netbird_ip"] == "" || a["wireguard_port"] == "0") {
+					return fmt.Errorf("connected, but management %q, ip %q, port %s", a["management_url"], a["netbird_ip"], a["wireguard_port"])
+				}
+				if a["daemon_status"] == "" && (a["peers_total"] != "0" || a["peers.#"] != "0") {
+					return fmt.Errorf("no daemon status, but %s peers", a["peers_total"])
+				}
+				t.Logf("daemon %q, management %s, %s/%s peers connected", a["daemon_status"], a["management_connected"], a["peers_connected"], a["peers_total"])
+				return nil
+			},
+		}},
+	})
+}

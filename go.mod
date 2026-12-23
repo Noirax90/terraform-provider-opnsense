@@ -89,4 +89,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/browningluke/opnsense-go => github.com/Noirax90/opnsense-go v0.34.1-0.20261223122324-78eb91916d1c
+replace github.com/browningluke/opnsense-go => github.com/Noirax90/opnsense-go v0.34.1-0.20261223143419-fba914c779ab

@@ -245,3 +245,37 @@ data "opnsense_tailscale_subnet" "test" {
 }
 `, subnet, desc)
 }
+
+// The status data source only reads: run on its own (-run Status) it can be
+// pointed at a real firewall. In CI Tailscale is stopped; either way the
+// attributes have to agree with each other.
+func TestAccTailscaleStatusDataSource(t *testing.T) {
+	tailscalePreCheck(t)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `data "opnsense_tailscale_status" "test" {}`,
+			Check: func(s *terraform.State) error {
+				rs, ok := s.RootModule().Resources["data.opnsense_tailscale_status.test"]
+				if !ok {
+					return fmt.Errorf("data source not in state")
+				}
+				a := rs.Primary.Attributes
+				running := a["backend_state"] == "Running"
+				if a["running"] != fmt.Sprintf("%t", running) {
+					return fmt.Errorf("running = %s with backend_state %q", a["running"], a["backend_state"])
+				}
+				if running {
+					if a["tailscale_ips.#"] == "0" || a["self.host_name"] == "" || a["error"] != "" {
+						return fmt.Errorf("running, but ips %s, self %q, error %q", a["tailscale_ips.#"], a["self.host_name"], a["error"])
+					}
+				} else if a["backend_state"] == "" && a["error"] == "" {
+					return fmt.Errorf("neither a backend state nor an error")
+				}
+				t.Logf("backend %q, %s IPs, %s peers, error %q", a["backend_state"], a["tailscale_ips.#"], a["peers.#"], a["error"])
+				return nil
+			},
+		}},
+	})
+}
