@@ -1,10 +1,18 @@
 package netbird
 
 import (
+	"regexp"
+
 	"github.com/browningluke/opnsense-go/pkg/netbird"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+// The plugin's own mask (Authentication.xml); OPNsense answers a key that does
+// not match with a bare {"result": "failed"}, so it is checked at plan time.
+var setupKeyFormat = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 const authenticationID = "netbird_authentication"
 
@@ -29,6 +37,8 @@ func authenticationResourceSchema() schema.Schema {
 					"changed outside Terraform is not detected. Unset leaves the stored key alone.",
 				Optional:  true,
 				Sensitive: true,
+				Validators: []validator.String{stringvalidator.RegexMatches(setupKeyFormat,
+					"must be a NetBird setup key: a UUID, e.g. A1B2C3D4-0000-1111-2222-333333333333")},
 			},
 			"id": idAttribute("Always `" + authenticationID + "`."),
 		},

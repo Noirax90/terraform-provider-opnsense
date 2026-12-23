@@ -127,11 +127,11 @@ func TestAccNetbirdAuthenticationResource(t *testing.T) {
 				Config: `
 resource "opnsense_netbird_authentication" "test" {
   management_url = "https://nb.example.test"
-  setup_key      = "ACCTEST-0000-1111-2222-333333333333"
+  setup_key      = "A1B2C3D4-0000-1111-2222-333333333333"
 }`,
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("opnsense_netbird_authentication.test", "management_url", "https://nb.example.test"),
-					resource.TestCheckResourceAttr("opnsense_netbird_authentication.test", "setup_key", "ACCTEST-0000-1111-2222-333333333333"),
+					resource.TestCheckResourceAttr("opnsense_netbird_authentication.test", "setup_key", "A1B2C3D4-0000-1111-2222-333333333333"),
 				),
 			},
 			{
@@ -150,5 +150,17 @@ data "opnsense_netbird_authentication" "test" {
 				),
 			},
 		},
+	})
+}
+
+func TestAccNetbirdAuthenticationResource_BadSetupKey(t *testing.T) {
+	netbirdPreCheck(t)
+
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config:      `resource "opnsense_netbird_authentication" "test" { setup_key = "not-a-setup-key" }`,
+			ExpectError: regexp.MustCompile(`must be a NetBird setup key`),
+		}},
 	})
 }
