@@ -1,15 +1,24 @@
-# Releases of the Noirax90 fork: a tag v*-noirax.* builds the zips and
-# SHA256SUMS that the homelab's OpenTofu mirror installs. Upstream's
-# release.yml (signed, for the registry) does not run for these tags.
+# Releases of the Noirax90 fork: a tag v*-noirax.* builds signed zips and
+# SHA256SUMS, then rebuilds the static provider registry at registry.gri.io
+# (scripts/fork-registry.py, GitHub Pages) so OpenTofu can install them with
+# source = "registry.gri.io/noirax90/opnsense". Upstream's release.yml (signed
+# with upstream's key, for the public registry) does not run for these tags.
 name: Fork release
 on:
   push:
     tags:
       - 'v*-noirax.*'
+  workflow_dispatch: {}
 permissions:
   contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
 jobs:
   goreleaser:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
@@ -19,9 +28,34 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: true
+      - name: Import GPG key
+        id: import_gpg
+        uses: crazy-max/ghaction-import-gpg@01dd5d3ca463c7f10f7f4f7b4f177225ac661ee4 # v6.1.0
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@286f3b13b1b49da4ac219696163fb8c1c93e1200 # v6.0.0
         with:
           args: release --clean --config .goreleaser.fork.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+
+  registry:
+    needs: goreleaser
+    if: always() && (needs.goreleaser.result == 'success' || needs.goreleaser.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
+      - name: Build the registry
+        run: python3 scripts/fork-registry.py _site
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

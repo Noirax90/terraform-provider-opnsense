@@ -1,7 +1,7 @@
 # Builds of the Noirax90 fork, for an OpenTofu filesystem mirror rather than a
 # registry: the same archive names as upstream's .goreleaser.yml, only the two
-# platforms the fork runs on, and unsigned (a mirror checks the hashes in the
-# lock file, not a signature).
+# platforms the fork runs on. SHA256SUMS is signed with the fork's own key
+# (fork-signing-key.asc), which the registry at registry.gri.io publishes.
 version: 2
 builds:
   - env:
@@ -21,6 +21,16 @@ archives:
 checksum:
   name_template: '{{ .ProjectName }}_{{ .Version }}_SHA256SUMS'
   algorithm: sha256
+signs:
+  - artifacts: checksum
+    args:
+      - "--batch"
+      - "--local-user"
+      - "{{ .Env.GPG_FINGERPRINT }}"
+      - "--output"
+      - "${signature}"
+      - "--detach-sign"
+      - "${artifact}"
 release:
   prerelease: true
 changelog:
