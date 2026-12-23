@@ -22,11 +22,13 @@ import (
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/kea"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/mdnsrepeater"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/monit"
+	"github.com/browningluke/terraform-provider-opnsense/internal/service/netbird"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/openvpn"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/quagga"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/routes"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/routing"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/syslog"
+	"github.com/browningluke/terraform-provider-opnsense/internal/service/tailscale"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/trafficshaper"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/trust"
 	"github.com/browningluke/terraform-provider-opnsense/internal/service/unbound"
@@ -313,6 +315,8 @@ func (p *opnsenseProvider) Resources(ctx context.Context) []func() resource.Reso
 		captiveportal.Resources(ctx),
 		ipsec.Resources(ctx),
 		caddy.Resources(ctx),
+		netbird.Resources(ctx),
+		tailscale.Resources(ctx),
 		cron.Resources(ctx),
 		kea.Resources(ctx),
 		mdnsrepeater.Resources(ctx),
@@ -349,6 +353,8 @@ func (p *opnsenseProvider) DataSources(ctx context.Context) []func() datasource.
 		captiveportal.DataSources(ctx),
 		ipsec.DataSources(ctx),
 		caddy.DataSources(ctx),
+		netbird.DataSources(ctx),
+		tailscale.DataSources(ctx),
 		cron.DataSources(ctx),
 		kea.DataSources(ctx),
 		mdnsrepeater.DataSources(ctx),
