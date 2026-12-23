@@ -1,13 +1,17 @@
 package tailscale_test
 
 import (
+	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 	"testing"
 
 	"github.com/browningluke/terraform-provider-opnsense/internal/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 func tailscalePreCheck(t *testing.T) {
@@ -15,6 +19,39 @@ func tailscalePreCheck(t *testing.T) {
 		t.Skip("TF_ACC not set")
 	}
 	acctest.PluginPreCheck(t, "os-tailscale", "/api/tailscale/settings/get")
+}
+
+// testAccCheckStoredPreAuthKey reads the pre-auth key OPNsense holds, past
+// the provider: the resource never reads it back, so its state alone cannot
+// show that the key was sent - or that an unset key left the stored one alone.
+func testAccCheckStoredPreAuthKey(want string) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		req, err := http.NewRequest(http.MethodGet, os.Getenv("OPNSENSE_URI")+"/api/tailscale/authentication/get", nil)
+		if err != nil {
+			return err
+		}
+		req.SetBasicAuth(os.Getenv("OPNSENSE_API_KEY"), os.Getenv("OPNSENSE_API_SECRET"))
+		client := &http.Client{Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: os.Getenv("OPNSENSE_ALLOW_INSECURE") == "true"},
+		}}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Authentication struct {
+				PreAuthKey string `json:"preAuthKey"`
+			} `json:"authentication"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			return err
+		}
+		if got := out.Authentication.PreAuthKey; got != want {
+			return fmt.Errorf("OPNsense holds pre-auth key %q, want %q", got, want)
+		}
+		return nil
+	}
 }
 
 // Tailscale stays disabled throughout: enabled, it would try to log in to a
@@ -33,7 +70,7 @@ func TestAccTailscaleSettingsResource(t *testing.T) {
 				ImportStatePersist: true,
 			},
 			{
-				Config: testAccTailscaleSettingsConfig(17, 41642, false, true, true, true),
+				Config: testAccTailscaleSettingsConfig(17, 41642, false, true, true, true, true),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "enabled", "false"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "login_timeout", "17"),
@@ -42,14 +79,19 @@ func TestAccTailscaleSettingsResource(t *testing.T) {
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "advertise_exit_node", "true"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "accept_subnet_routes", "true"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "disable_snat", "true"),
+					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "enable_ssh", "true"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "use_exit_node", ""),
 					resource.TestCheckResourceAttrPair("data.opnsense_tailscale_settings.test", "listen_port", "opnsense_tailscale_settings.test", "listen_port"),
 					resource.TestCheckResourceAttrPair("data.opnsense_tailscale_settings.test", "id", "opnsense_tailscale_settings.test", "id"),
 				),
 			},
 			{
-				Config: testAccTailscaleSettingsConfig(10, 41641, true, false, false, false),
+				Config: testAccTailscaleSettingsConfig(10, 41641, true, false, false, false, false),
 				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "enabled", "false"),
+					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "accept_subnet_routes", "false"),
+					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "disable_snat", "false"),
+					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "enable_ssh", "false"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "login_timeout", "10"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "listen_port", "41641"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_settings.test", "accept_dns", "true"),
@@ -72,7 +114,9 @@ func TestAccTailscaleSettingsResource_CreateBlocked(t *testing.T) {
 	})
 }
 
-func testAccTailscaleSettingsConfig(timeout, port int, acceptDNS, exitNode, acceptRoutes, disableSNAT bool) string {
+// use_exit_node stays empty: its options are the tailnet's exit nodes, and
+// the test VM is in no tailnet.
+func testAccTailscaleSettingsConfig(timeout, port int, acceptDNS, exitNode, acceptRoutes, disableSNAT, ssh bool) string {
 	return fmt.Sprintf(`
 resource "opnsense_tailscale_settings" "test" {
   enabled              = false
@@ -82,12 +126,13 @@ resource "opnsense_tailscale_settings" "test" {
   advertise_exit_node  = %t
   accept_subnet_routes = %t
   disable_snat         = %t
+  enable_ssh           = %t
 }
 
 data "opnsense_tailscale_settings" "test" {
   depends_on = [opnsense_tailscale_settings.test]
 }
-`, timeout, port, acceptDNS, exitNode, acceptRoutes, disableSNAT)
+`, timeout, port, acceptDNS, exitNode, acceptRoutes, disableSNAT, ssh)
 }
 
 // The pre-auth key is write-only: set, kept in state as configured, and the
@@ -114,6 +159,19 @@ resource "opnsense_tailscale_authentication" "test" {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("opnsense_tailscale_authentication.test", "login_server", "https://hs.example.test"),
 					resource.TestCheckResourceAttr("opnsense_tailscale_authentication.test", "pre_auth_key", "tskey-auth-acctest-0123456789"),
+					testAccCheckStoredPreAuthKey("tskey-auth-acctest-0123456789"),
+				),
+			},
+			{
+				// A different key replaces the stored one.
+				Config: `
+resource "opnsense_tailscale_authentication" "test" {
+  login_server = "https://hs.example.test"
+  pre_auth_key = "tskey-auth-acctest-replaced-9876"
+}`,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("opnsense_tailscale_authentication.test", "pre_auth_key", "tskey-auth-acctest-replaced-9876"),
+					testAccCheckStoredPreAuthKey("tskey-auth-acctest-replaced-9876"),
 				),
 			},
 			{
@@ -129,6 +187,8 @@ data "opnsense_tailscale_authentication" "test" {
 					resource.TestCheckResourceAttr("opnsense_tailscale_authentication.test", "login_server", "https://controlplane.tailscale.com"),
 					resource.TestCheckNoResourceAttr("opnsense_tailscale_authentication.test", "pre_auth_key"),
 					resource.TestCheckNoResourceAttr("data.opnsense_tailscale_authentication.test", "pre_auth_key"),
+					// Unset in the configuration: not sent, so the stored key stays.
+					testAccCheckStoredPreAuthKey("tskey-auth-acctest-replaced-9876"),
 				),
 			},
 		},
